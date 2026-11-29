@@ -26,6 +26,8 @@ struct SidebarDrawerKeyMonitor: NSViewRepresentable {
         var enabled = true
         var action: @MainActor () -> Void = {}
         private var monitor: Any?
+        /// kVK_ANSI_Grave, the key left of 1 on ANSI and ISO keyboards.
+        private static let graveKeyCode: UInt16 = 50
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -46,10 +48,11 @@ struct SidebarDrawerKeyMonitor: NSViewRepresentable {
         }
 
         private func handles(_ event: NSEvent) -> Bool {
-            // Layouts that type ` with Shift (such as JIS) still send ⌘` with Shift held.
+            // Match the physical key: input methods such as Japanese can turn ` into another
+            // character, which would make the shortcut depend on the input mode.
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            guard enabled, !event.isARepeat, event.charactersIgnoringModifiers == "`",
-                modifiers == .command || modifiers == [.command, .shift],
+            guard enabled, !event.isARepeat, event.keyCode == Self.graveKeyCode,
+                modifiers == .command,
                 let window, event.window === window, window.attachedSheet == nil
             else { return false }
             return true
