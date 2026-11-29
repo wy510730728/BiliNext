@@ -80,6 +80,7 @@ struct BiliNextApp: App {
                     model.sidebarPinned.toggle()
                 }
                 .keyboardShortcut("s", modifiers: [.control, .command])
+                Button("刷新") { model.refresh() }.keyboardShortcut("r")
             }
         }
         Settings {

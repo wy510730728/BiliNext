@@ -232,6 +232,13 @@ struct CustomPlayerView: View {
                 }
             }
         }
+        .onKeyPress(.return) {
+            // 小窗 hides the details panel through its own layout.
+            guard !miniPlayer else { return .ignored }
+            return PlayerKeyboardAction.enqueue(model: model) {
+                model.theater.toggle()
+            }
+        }
         .onKeyPress(.upArrow) {
             return PlayerKeyboardAction.enqueue(model: model) {
                 setVolume(model.playerVolume + 0.1)
