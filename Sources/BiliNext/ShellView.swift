@@ -172,6 +172,12 @@ struct ShellView: View {
             .animation(Motion.panel(reduceMotion), value: pinned)
             .animation(Motion.panel(reduceMotion), value: revealed)
             .ignoresSafeArea(.container, edges: .top)
+            .background(
+                // ⌘` shows or hides the floating drawer without changing pinning. A pinned
+                // sidebar is always visible, and 小窗 keeps it hidden.
+                SidebarDrawerKeyMonitor(
+                    enabled: !pinned && !model.miniPlayer, action: toggleDrawer)
+            )
             .onChange(of: model.selected) { _, selected in
                 // 小窗 only shows a video; closing the last one returns to the full window.
                 if selected == nil && model.miniPlayer { model.toggleMiniPlayer() }
@@ -206,6 +212,13 @@ struct ShellView: View {
                 DownloadsView(manager: model.downloads, model: model)
             }
             .sheet(isPresented: $model.loginPresented) { LoginView(model: model) }
+    }
+
+    private func toggleDrawer() {
+        guard !pinned, !model.miniPlayer else { return }
+        revealTask?.cancel()
+        hideTask?.cancel()
+        revealed.toggle()
     }
 
     private func exitPlayback() {

@@ -11,6 +11,14 @@ BILINEXT_VERSION=0.1.0 BILINEXT_BUILD_NUMBER=1 bash scripts/build-release.sh
 
 生成 `build/BiliNext.app` 和 `dist/BiliNext-0.1.0-arm64.zip`，并打印 SHA-256。版本号仅接受三段数字；build number 为整数。发布脚本强制 Release 配置与 ad-hoc 签名，不读取本机私钥，也不改变本地开发默认的签名与运行库打包方式。图标原样复制自 `Resources/BiliNext.icns`。
 
+### 本机安装包（.pkg）
+
+```sh
+BILINEXT_VERSION=0.1.4 BILINEXT_BUILD_NUMBER=4 bash scripts/build-pkg.sh
+```
+
+在上述 Release 构建之后，额外生成 `dist/BiliNext-<version>-arm64.pkg`，双击即可把 BiliNext.app 安装到「/Applications」。安装包关闭了 bundle 重定位，避免 Installer 把已有的 `build/BiliNext.app` 当作升级目标；要求 macOS 26 与 arm64，安装前检查 Homebrew mpv 是否存在。它与 ZIP 一样依赖 Homebrew mpv，未签名、未公证，首次打开安装包需要在 Finder 中右键「打开」或在「系统设置 › 隐私与安全性」中允许。脚本在未设置 `DEVELOPER_DIR` 时自动使用 Xcode 工具链，并把 keg-only 的 libarchive 加入 `PKG_CONFIG_PATH`。
+
 首期只支持 Apple Silicon，最低 macOS 26。CI 使用 `macos-26` 构建；本机在更新系统上构建的结果不能替代在 macOS 26 上的实际验证。
 
 发布版直接链接 Homebrew 的 mpv opt 路径，cask 声明 `depends_on formula: "mpv"`；ZIP 不含 mpv 或其依赖库，不能脱离 Homebrew 当作独立安装包使用。Homebrew 负责运行库安装、许可证文件和后续升级。依赖 ABI 或最低系统版本变化时仍需重新验证；本项目和依赖的许可证及源码提供要求也仍需遵守。
