@@ -16,6 +16,16 @@ struct BrowseToolbar: View {
 
     private var page: AppModel? { model.loadedBrowseInstance(for: model.menu) }
 
+    /// Section titles carry their unread counts, read without marking anything.
+    private var messageSections: [(id: String, title: String)] {
+        MessageSection.all.map { section in
+            let count = model.messageSectionUnread[section] ?? 0
+            return (
+                section, count > 0 ? "\(section) \(count > 99 ? "99+" : String(count))" : section
+            )
+        }
+    }
+
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 12) {
@@ -48,7 +58,11 @@ struct BrowseToolbar: View {
             SectionTabs(items: Self.dynamicSections, selection: model.dynamicMode, glass: true) {
                 model.selectBrowseSection(destination: .dynamic, section: $0)
             }
-        case .favorites, .search, .messages, .history, .watchLater:
+        case .messages:
+            SectionTabs(items: messageSections, selection: model.messageSection, glass: true) {
+                model.selectBrowseSection(destination: .messages, section: $0)
+            }
+        case .favorites, .search, .history, .watchLater:
             Text(title).font(GlassTheme.pageTitleFont).lineLimit(1).padding(.leading, 6)
         }
     }

@@ -111,7 +111,8 @@ extension AppModel {
         case .home: homeSection = parts[1]
         case .dynamic: dynamicMode = parts[1]
         case .favorites: folderID = Int64(parts[1]) ?? 0
-        case .search, .messages, .history, .watchLater: break
+        case .messages: messageSection = parts[1]
+        case .search, .history, .watchLater: break
         }
     }
 
@@ -123,7 +124,8 @@ extension AppModel {
         switch destination {
         case .home: homeSection = section
         case .dynamic: dynamicMode = section
-        case .search, .messages, .favorites, .history, .watchLater: return
+        case .messages: messageSection = section
+        case .search, .favorites, .history, .watchLater: return
         }
         navigate(destination)
     }

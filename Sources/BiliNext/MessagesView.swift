@@ -7,6 +7,21 @@ import SwiftUI
 struct MessagesView: View {
     @ObservedObject var model: AppModel
     var topInset: CGFloat = 0
+
+    var body: some View {
+        // Each section is its own retained page, so this branch never changes for one page.
+        if let kind = MessageSection.noticeKind(model.messageSection) {
+            NoticeListView(model: model, kind: kind, topInset: topInset)
+        } else {
+            PrivateMessagesView(model: model, topInset: topInset)
+        }
+    }
+}
+
+/// Private messages: conversations on the left, the open one on the right.
+private struct PrivateMessagesView: View {
+    @ObservedObject var model: AppModel
+    var topInset: CGFloat = 0
     @StateObject private var inbox = MessageInbox()
     private let listWidth: CGFloat = 300
 
