@@ -28,6 +28,8 @@ public actor BilibiliAPI {
         var isFresh: Bool { Date().timeIntervalSince(date) < 14400 }
     }
     private var signingKey: SigningKey?
+    /// The web inbox sends a random UUID as its device id; one per client keeps it stable.
+    let messageDeviceID = UUID().uuidString
     private let credentialStorage: CredentialStorage
     public init(restoreSession: Bool = true, credentialStorage: CredentialStorage? = nil) {
         self.init(
