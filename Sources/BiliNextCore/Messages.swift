@@ -1,5 +1,13 @@
 import Foundation
 
+/// Hosts of the message center besides the main API.
+public enum MessageHost: String, Sendable {
+    /// Private messages and user cards.
+    case vc = "api.vc"
+    /// The web message center itself, which serves system notifications.
+    case center = "message"
+}
+
 /// Unread private messages, split the way the web inbox shows them.
 public struct MessageUnread: Equatable, Sendable {
     public let followed: Int
@@ -201,7 +209,7 @@ extension BilibiliAPI {
                 params: [
                     "unread_type": "0", "show_unfollow_list": "1", "show_dustbin": "1",
                     "build": "0", "mobi_app": "web",
-                ], messaging: true))
+                ], messageHost: .vc))
     }
 
     public func messageSessions(before cursor: Int64? = nil) async throws -> MessageSessionPage {
@@ -212,7 +220,7 @@ extension BilibiliAPI {
         if let cursor { params["end_ts"] = String(cursor) }
         let page = MessageParser.sessions(
             try await request(
-                "/session_svr/v1/session_svr/get_sessions", params: params, messaging: true))
+                "/session_svr/v1/session_svr/get_sessions", params: params, messageHost: .vc))
         let unknown = page.sessions.filter(\.needsProfile).map(\.talkerID)
         guard !unknown.isEmpty else { return page }
         // Names are decoration: a failed lookup still shows the conversations by id.
@@ -239,13 +247,13 @@ extension BilibiliAPI {
         if let seqno { params["end_seqno"] = String(seqno) }
         return MessageParser.history(
             try await request(
-                "/svr_sync/v1/svr_sync/fetch_session_msgs", params: params, messaging: true))
+                "/svr_sync/v1/svr_sync/fetch_session_msgs", params: params, messageHost: .vc))
     }
 
     func userCards(_ ids: [Int64]) async throws -> [Int64: (String, URL?)] {
         let result = try await request(
             "/account/v1/user/cards",
-            params: ["uids": ids.map(String.init).joined(separator: ",")], messaging: true)
+            params: ["uids": ids.map(String.init).joined(separator: ",")], messageHost: .vc)
         return MessageParser.userCards(result["_array"] as? [[String: Any]] ?? [])
     }
 }

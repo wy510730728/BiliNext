@@ -159,14 +159,14 @@ public actor BilibiliAPI {
     func request(
         _ path: String, params: [String: String] = [:], passport: Bool = false,
         signed: Bool = false, allowGuestNav: Bool = false, form: [String: String]? = nil,
-        expectedUserID: Int64? = nil, live: Bool = false, messaging: Bool = false
+        expectedUserID: Int64? = nil, live: Bool = false, messageHost: MessageHost? = nil
     ) async throws -> [String: Any] {
         let key = signed ? try await currentSigningKey() : nil
         let parameters = key.map { signedParameters(params, key: $0, live: live) } ?? params
         do {
             return try await sendRequest(
                 path, params: parameters, passport: passport, allowGuestNav: allowGuestNav,
-                form: form, expectedUserID: expectedUserID, live: live, messaging: messaging)
+                form: form, expectedUserID: expectedUserID, live: live, messageHost: messageHost)
         } catch let error as APIError where error.code == -403 && signed && form == nil {
             try Task.checkCancellation()
             let refreshedKey = try await currentSigningKey(replacing: key)
@@ -175,7 +175,7 @@ public actor BilibiliAPI {
                 path, params: signedParameters(params, key: refreshedKey, live: live),
                 passport: passport,
                 allowGuestNav: allowGuestNav, form: nil, expectedUserID: expectedUserID, live: live,
-                messaging: messaging)
+                messageHost: messageHost)
         }
     }
     private func currentSigningKey(replacing rejectedKey: SigningKey? = nil) async throws
@@ -215,12 +215,10 @@ public actor BilibiliAPI {
     }
     private func sendRequest(
         _ path: String, params: [String: String], passport: Bool, allowGuestNav: Bool,
-        form: [String: String]?, expectedUserID: Int64?, live: Bool, messaging: Bool
+        form: [String: String]?, expectedUserID: Int64?, live: Bool, messageHost: MessageHost?
     ) async throws -> [String: Any] {
-        // Private messages live on their own host, as on message.bilibili.com.
-        let host =
-            messaging
-            ? "api.vc" : live ? "api.live" : passport ? "passport" : "api"
+        // The message center's hosts expect requests from message.bilibili.com.
+        let host = messageHost?.rawValue ?? (live ? "api.live" : passport ? "passport" : "api")
 
         #if DEBUG
             let diagnosticStart = Date()
@@ -246,7 +244,7 @@ public actor BilibiliAPI {
         u.percentEncodedQuery = WBISigner.query(params)
         var req = URLRequest(url: u.url!)
         if live { req.setValue("https://live.bilibili.com/", forHTTPHeaderField: "Referer") }
-        if messaging {
+        if messageHost != nil {
             req.setValue("https://message.bilibili.com/", forHTTPHeaderField: "Referer")
         }
         if let expectedUserID {
@@ -303,6 +301,10 @@ public actor BilibiliAPI {
         return root["data"] as? [String: Any] ?? root["result"] as? [String: Any] ?? [
             "_array": root["data"] as? [[String: Any]] ?? []
         ]
+    }
+    /// The signed-in account's CSRF token, for read endpoints that also expect it.
+    func csrfToken() -> String? {
+        cookieJar.cookies?.first { $0.name == "bili_jct" }?.value
     }
     func liveDanmakuIdentity() -> (userID: Int64, buvid: String) {
         let cookies = cookieJar.cookies ?? []
