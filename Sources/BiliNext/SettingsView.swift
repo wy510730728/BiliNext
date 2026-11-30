@@ -17,6 +17,7 @@ enum Preferences {
     static let defaultRate = "playback.defaultRate"
     static let seekStep = "playback.seekStep"
     static let holdRate = "playback.holdRate"
+    static let markMessagesRead = "messages.markReadOnOpen"
 
     static var endAction: PlaybackEndAction {
         PlaybackEndAction(rawValue: UserDefaults.standard.string(forKey: endActionKey) ?? "")
@@ -47,6 +48,7 @@ struct SettingsView: View {
     @AppStorage("developer.performanceHUD") private var performanceHUD = false
     @AppStorage(Preferences.autoExpandIntro) private var autoExpandIntro = false
     @AppStorage(Preferences.expandComments) private var expandComments = false
+    @AppStorage(Preferences.markMessagesRead) private var markMessagesRead = true
     @AppStorage(Preferences.hoverPrefetch) private var hoverPrefetch = false
     @AppStorage(Preferences.autoplayOnTabSelection) private var autoplayOnTabSelection = false
     @AppStorage(Preferences.cdnMirror) private var cdnMirror = "ali"
@@ -177,6 +179,12 @@ struct SettingsView: View {
                 Toggle(isOn: $expandComments) {
                     Text("始终展开评论")
                     Text("长评论直接显示全文，不再折叠成几行。")
+                }
+            }
+            Section("消息") {
+                Toggle(isOn: $markMessagesRead) {
+                    Text("打开会话时标记为已读")
+                    Text("点击私信会话后，将已显示的消息标记为已读，B 站其他客户端同步减少未读数。")
                 }
             }
             Section("视频简介") {
