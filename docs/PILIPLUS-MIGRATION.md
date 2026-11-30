@@ -123,9 +123,9 @@
 | `video` | 自定义播放器、弹幕、画面字幕、分 P、清晰度及评论/相关推荐已实现；DASH SDR 分轨已接入并实测 4K；HDR、画中画等待做 |
 | `webdav` | 待逐项迁移／验收 |
 | `webview` | 待逐项迁移／验收 |
-| `whisper` | 待逐项迁移／验收 |
+| `whisper` | 只读会话列表、未读数与侧栏角标已实现（离线 fixture 验证）；发送、已读上报待做，真实账号待验收 |
 | `whisper_block` | 待逐项迁移／验收 |
-| `whisper_detail` | 待逐项迁移／验收 |
+| `whisper_detail` | 文本、图片、视频分享、通知卡片与撤回消息的只读显示，向前翻页已实现；表情图片待做，真实账号待验收 |
 | `whisper_link_setting` | 待逐项迁移／验收 |
 | `whisper_secondary` | 待逐项迁移／验收 |
 | `whisper_settings` | 待逐项迁移／验收 |

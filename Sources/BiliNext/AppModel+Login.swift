@@ -28,6 +28,7 @@ extension AppModel {
         folders = []
         folderID = 0
         preloadFavoriteFolders()
+        startMessageUnreadPolling()
         loginPresented = false
         refresh()
         if resumePreloads { startTabPreloads() }
@@ -41,6 +42,7 @@ extension AppModel {
             accountGeneration = UUID()
             resetFavoriteFolderPreload()
             profile = nil
+            startMessageUnreadPolling()
             historyOutbox.accountChanged()
             for (pageID, instance) in browseInstances {
                 instance.invalidateBrowseCache()

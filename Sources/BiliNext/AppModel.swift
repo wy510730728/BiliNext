@@ -100,6 +100,10 @@ final class AppModel: ObservableObject {
     @Published var homeSection = "推荐"
     @Published var dynamicMode = "视频"
     @Published var timelineRefresh = 0
+    @Published var messagesRefresh = 0
+    /// Unread private messages for the sidebar badge, kept by the workspace.
+    @Published var messageUnread = 0
+    var messageUnreadTask: Task<Void, Never>?
     @Published var catalogRefresh = 0
     @Published var searchOrder = "totalrank"
     @Published var libraryQuery = ""
@@ -294,6 +298,7 @@ final class AppModel: ObservableObject {
         profile = loadedProfile
         preloadFavoriteFolders()
         historyOutbox.accountChanged()
+        startMessageUnreadPolling()
         startTabPreloads()
         guard selected == nil else { return }
         #if DEBUG

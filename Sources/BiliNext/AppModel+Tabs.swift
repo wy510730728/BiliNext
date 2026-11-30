@@ -341,7 +341,7 @@ extension AppModel {
                 return loaded.key
             }
             return key
-        case .search, .history, .watchLater: return destination.rawValue
+        case .search, .messages, .history, .watchLater: return destination.rawValue
         }
     }
 

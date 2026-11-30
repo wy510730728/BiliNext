@@ -48,7 +48,7 @@ struct BrowseToolbar: View {
             SectionTabs(items: Self.dynamicSections, selection: model.dynamicMode, glass: true) {
                 model.selectBrowseSection(destination: .dynamic, section: $0)
             }
-        case .favorites, .search, .history, .watchLater:
+        case .favorites, .search, .messages, .history, .watchLater:
             Text(title).font(GlassTheme.pageTitleFont).lineLimit(1).padding(.leading, 6)
         }
     }
@@ -74,7 +74,7 @@ struct BrowseToolbar: View {
                 FollowedLivesButton(lives: page.followedLives, page: page)
             }
             ToolbarSearchField { model.search($0) }
-        case .home, .watchLater:
+        case .home, .messages, .watchLater:
             ToolbarSearchField { model.search($0) }
         }
     }

@@ -281,6 +281,10 @@ struct ShellView: View {
                                         .foregroundStyle(active ? GlassTheme.accent : .secondary)
                                     Text(item.title)
                                     Spacer(minLength: 0)
+                                    if item == .messages && model.messageUnread > 0 {
+                                        UnreadBadge(count: model.messageUnread)
+                                            .padding(.trailing, 10)
+                                    }
                                 }.padding(.leading, 10).frame(
                                     height: GlassTheme.navigationRowHeight
                                 )
