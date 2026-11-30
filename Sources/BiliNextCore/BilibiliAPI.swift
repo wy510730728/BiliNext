@@ -159,14 +159,14 @@ public actor BilibiliAPI {
     func request(
         _ path: String, params: [String: String] = [:], passport: Bool = false,
         signed: Bool = false, allowGuestNav: Bool = false, form: [String: String]? = nil,
-        expectedUserID: Int64? = nil, live: Bool = false
+        expectedUserID: Int64? = nil, live: Bool = false, messaging: Bool = false
     ) async throws -> [String: Any] {
         let key = signed ? try await currentSigningKey() : nil
         let parameters = key.map { signedParameters(params, key: $0, live: live) } ?? params
         do {
             return try await sendRequest(
                 path, params: parameters, passport: passport, allowGuestNav: allowGuestNav,
-                form: form, expectedUserID: expectedUserID, live: live)
+                form: form, expectedUserID: expectedUserID, live: live, messaging: messaging)
         } catch let error as APIError where error.code == -403 && signed && form == nil {
             try Task.checkCancellation()
             let refreshedKey = try await currentSigningKey(replacing: key)
@@ -174,7 +174,8 @@ public actor BilibiliAPI {
             return try await sendRequest(
                 path, params: signedParameters(params, key: refreshedKey, live: live),
                 passport: passport,
-                allowGuestNav: allowGuestNav, form: nil, expectedUserID: expectedUserID, live: live)
+                allowGuestNav: allowGuestNav, form: nil, expectedUserID: expectedUserID, live: live,
+                messaging: messaging)
         }
     }
     private func currentSigningKey(replacing rejectedKey: SigningKey? = nil) async throws
@@ -214,8 +215,13 @@ public actor BilibiliAPI {
     }
     private func sendRequest(
         _ path: String, params: [String: String], passport: Bool, allowGuestNav: Bool,
-        form: [String: String]?, expectedUserID: Int64?, live: Bool
+        form: [String: String]?, expectedUserID: Int64?, live: Bool, messaging: Bool
     ) async throws -> [String: Any] {
+        // Private messages live on their own host, as on message.bilibili.com.
+        let host =
+            messaging
+            ? "api.vc" : live ? "api.live" : passport ? "passport" : "api"
+
         #if DEBUG
             let diagnosticStart = Date()
             var diagnosticHTTP = "unavailable"
@@ -226,9 +232,7 @@ public actor BilibiliAPI {
                     name: Notification.Name("BiliNext.developmentRequest"), object: nil,
                     userInfo: [
                         "path": path, "method": form == nil ? "GET" : "POST",
-                        "host": live
-                            ? "api.live.bilibili.com"
-                            : (passport ? "passport.bilibili.com" : "api.bilibili.com"),
+                        "host": host + ".bilibili.com",
                         "parameterNames": params.keys.sorted().joined(separator: ","),
                         "httpStatus": diagnosticHTTP, "apiCode": diagnosticCode,
                         "responseBytes": String(diagnosticBytes),
@@ -238,12 +242,13 @@ public actor BilibiliAPI {
             }
         #endif
         try Task.checkCancellation()
-        var u = URLComponents(
-            string: "https://\(live ? "api.live" : (passport ? "passport" : "api")).bilibili.com"
-                + path)!
+        var u = URLComponents(string: "https://\(host).bilibili.com" + path)!
         u.percentEncodedQuery = WBISigner.query(params)
         var req = URLRequest(url: u.url!)
         if live { req.setValue("https://live.bilibili.com/", forHTTPHeaderField: "Referer") }
+        if messaging {
+            req.setValue("https://message.bilibili.com/", forHTTPHeaderField: "Referer")
+        }
         if let expectedUserID {
             guard let value = cookieJar.cookies?.first(where: { $0.name == "DedeUserID" })?.value,
                 Int64(value) == expectedUserID
