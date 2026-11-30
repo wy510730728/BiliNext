@@ -4,6 +4,7 @@ enum BrowseDestination: String, CaseIterable, Sendable {
     case home = "首页"
     case search = "搜索"
     case dynamic = "动态"
+    case messages = "消息"
     case favorites = "收藏"
     case history = "历史"
     case watchLater = "稍后再看"
@@ -15,6 +16,7 @@ enum BrowseDestination: String, CaseIterable, Sendable {
         case .home: "house"
         case .search: "magnifyingglass"
         case .dynamic: "rectangle.stack"
+        case .messages: "bubble.left.and.bubble.right"
         case .favorites: "star"
         case .history: "clock.arrow.circlepath"
         case .watchLater: "clock"
@@ -24,7 +26,7 @@ enum BrowseDestination: String, CaseIterable, Sendable {
     /// Account pages show a login prompt instead of loading anonymously.
     var requiresLogin: Bool {
         switch self {
-        case .dynamic, .favorites, .history, .watchLater: true
+        case .dynamic, .messages, .favorites, .history, .watchLater: true
         case .home, .search: false
         }
     }

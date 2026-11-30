@@ -31,7 +31,7 @@ struct BrowsePageRequest: Sendable {
         case .search: "搜索:\(keyword):\(searchOrder)"
         case .home: "首页:\(homeSection)"
         case .history: "历史:\(libraryKeyword)"
-        case .dynamic, .watchLater: destination.rawValue
+        case .dynamic, .messages, .watchLater: destination.rawValue
         }
     }
 }
@@ -111,7 +111,7 @@ extension AppModel {
         case .home: homeSection = parts[1]
         case .dynamic: dynamicMode = parts[1]
         case .favorites: folderID = Int64(parts[1]) ?? 0
-        case .search, .history, .watchLater: break
+        case .search, .messages, .history, .watchLater: break
         }
     }
 
@@ -123,7 +123,7 @@ extension AppModel {
         switch destination {
         case .home: homeSection = section
         case .dynamic: dynamicMode = section
-        case .search, .favorites, .history, .watchLater: return
+        case .search, .messages, .favorites, .history, .watchLater: return
         }
         navigate(destination)
     }
@@ -239,6 +239,14 @@ extension AppModel {
             browseLoadAttempted = false
             loading = false
             hasMore = false
+            return
+        }
+        if request.destination == .messages {
+            // The inbox loads its own conversations; refreshing also rereads the badge.
+            browseLoadAttempted = true
+            loading = false
+            messagesRefresh += 1
+            (tabOwner ?? self).refreshMessageUnread()
             return
         }
         if request.destination == .dynamic && dynamicMode == "全部" {
@@ -379,6 +387,8 @@ extension AppModel {
                 order: request.favoriteOrder)
             return BrowsePageResult(
                 videos: feed.videos, next: feed.next, folders: available, folderID: actualFolder)
+        case .messages:
+            return BrowsePageResult(videos: [], next: nil)
         case .watchLater:
             let feed = try await api.watchLater(page: request.page)
             return BrowsePageResult(videos: feed.videos, next: feed.next)

@@ -27,6 +27,7 @@ struct BrowseView: View {
         case .history: ("还没有观看记录", "看过的视频会出现在这里，点击即可从上次进度继续。", "clock.arrow.circlepath")
         case .watchLater: ("稍后再看是空的", "悬停视频卡片，点右上角的时钟就能加入。", "clock")
         case .dynamic: ("关注的 UP 主暂时没有新视频", "可以稍后刷新再看看。", "rectangle.stack")
+        case .messages: ("还没有私信", "收到的私信会出现在这里。", "bubble.left.and.bubble.right")
         case .home: ("暂时没有视频", "可以稍后刷新再看看。", "play.rectangle")
         }
     }
@@ -48,6 +49,8 @@ struct BrowseView: View {
                 .padding(.top, topInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            } else if model.menu == .messages {
+                MessagesView(model: model, topInset: topInset)
             } else if model.menu == .dynamic && model.dynamicMode == "全部" {
                 ActivityView(model: model, topInset: topInset)
             } else if model.videos.isEmpty && model.loading && model.browseError == nil {
