@@ -1,5 +1,13 @@
 import Foundation
 
+/// Hosts of the message center besides the main API.
+public enum MessageHost: String, Sendable {
+    /// Private messages and user cards.
+    case vc = "api.vc"
+    /// The web message center itself, which serves system notifications.
+    case center = "message"
+}
+
 /// Unread private messages, split the way the web inbox shows them.
 public struct MessageUnread: Equatable, Sendable {
     public let followed: Int
@@ -20,7 +28,7 @@ public struct MessageSession: Identifiable, Equatable, Sendable {
     public let kind: Int
     public var name: String
     public var avatar: URL?
-    public let unread: Int
+    public var unread: Int
     public let lastMessage: PrivateMessage?
     /// Microseconds since 1970, also the cursor for the next page of sessions.
     public let sortTime: Int64
@@ -92,6 +100,11 @@ public struct MessageHistory: Sendable {
     public let messages: [PrivateMessage]
     /// Pass back as `before` to read older messages; nil when nothing older remains.
     public let older: Int64?
+}
+
+public enum MessageLimits {
+    /// The send endpoint accepts at most 2000 bytes of `msg[content]` JSON.
+    public static let contentBytes = 2000
 }
 
 /// Pure parsers for the message host's JSON, kept apart from the network for tests.
@@ -201,7 +214,7 @@ extension BilibiliAPI {
                 params: [
                     "unread_type": "0", "show_unfollow_list": "1", "show_dustbin": "1",
                     "build": "0", "mobi_app": "web",
-                ], messaging: true))
+                ], messageHost: .vc))
     }
 
     public func messageSessions(before cursor: Int64? = nil) async throws -> MessageSessionPage {
@@ -212,7 +225,7 @@ extension BilibiliAPI {
         if let cursor { params["end_ts"] = String(cursor) }
         let page = MessageParser.sessions(
             try await request(
-                "/session_svr/v1/session_svr/get_sessions", params: params, messaging: true))
+                "/session_svr/v1/session_svr/get_sessions", params: params, messageHost: .vc))
         let unknown = page.sessions.filter(\.needsProfile).map(\.talkerID)
         guard !unknown.isEmpty else { return page }
         // Names are decoration: a failed lookup still shows the conversations by id.
@@ -239,13 +252,63 @@ extension BilibiliAPI {
         if let seqno { params["end_seqno"] = String(seqno) }
         return MessageParser.history(
             try await request(
-                "/svr_sync/v1/svr_sync/fetch_session_msgs", params: params, messaging: true))
+                "/svr_sync/v1/svr_sync/fetch_session_msgs", params: params, messageHost: .vc))
+    }
+
+    /// Marks a conversation as read up to `seqno`, bound to the account that opened it.
+    /// A write: call only from the user opening the conversation, and never retry blindly.
+    public func markMessagesRead(
+        in session: MessageSession, upTo seqno: Int64, expectedUserID: Int64
+    ) async throws {
+        guard session.talkerID > 0, seqno > 0, expectedUserID > 0 else {
+            throw APIError(code: -1, message: "会话参数无效")
+        }
+        _ = try await request(
+            "/session_svr/v1/session_svr/update_ack",
+            form: [
+                "talker_id": String(session.talkerID), "session_type": String(session.kind),
+                "ack_seqno": String(seqno), "csrf_token": csrfToken() ?? "", "build": "0",
+                "mobi_app": "web",
+            ], expectedUserID: expectedUserID, messageHost: .vc)
+    }
+
+    /// Sends one text message from the signed-in account. The single POST is never retried:
+    /// a lost response may still have delivered the message.
+    public func sendMessage(_ text: String, to session: MessageSession, from senderID: Int64)
+        async throws
+    {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw APIError(code: -1, message: "消息不能为空") }
+        guard session.talkerID > 0, senderID > 0 else {
+            throw APIError(code: -1, message: "会话参数无效")
+        }
+        let content = String(
+            decoding: try JSONSerialization.data(withJSONObject: ["content": trimmed]),
+            as: UTF8.self)
+        guard content.utf8.count <= MessageLimits.contentBytes else {
+            throw APIError(code: 21007, message: "消息过长，无法发送")
+        }
+        let device = messageDeviceID
+        _ = try await request(
+            "/web_im/v1/web_im/send_msg",
+            params: [
+                "w_sender_uid": String(senderID), "w_receiver_id": String(session.talkerID),
+                "w_dev_id": device,
+            ], signed: true,
+            form: [
+                "msg[sender_uid]": String(senderID), "msg[receiver_id]": String(session.talkerID),
+                "msg[receiver_type]": String(session.kind), "msg[msg_type]": "1",
+                "msg[msg_status]": "0", "msg[dev_id]": device,
+                "msg[timestamp]": String(Int(Date().timeIntervalSince1970)),
+                "msg[new_face_version]": "1", "msg[content]": content,
+                "csrf_token": csrfToken() ?? "", "build": "0", "mobi_app": "web",
+            ], expectedUserID: senderID, messageHost: .vc)
     }
 
     func userCards(_ ids: [Int64]) async throws -> [Int64: (String, URL?)] {
         let result = try await request(
             "/account/v1/user/cards",
-            params: ["uids": ids.map(String.init).joined(separator: ",")], messaging: true)
+            params: ["uids": ids.map(String.init).joined(separator: ",")], messageHost: .vc)
         return MessageParser.userCards(result["_array"] as? [[String: Any]] ?? [])
     }
 }

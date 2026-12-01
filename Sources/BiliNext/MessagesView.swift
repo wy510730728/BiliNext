@@ -3,12 +3,34 @@ import BiliNextCore
 import SwiftUI
 
 /// The private message inbox: conversations on the left, the open one on the right.
-/// Read-only for now; replies go through the official web inbox.
 struct MessagesView: View {
     @ObservedObject var model: AppModel
     var topInset: CGFloat = 0
+
+    var body: some View {
+        // Each section is its own retained page, so this branch never changes for one page.
+        if let kind = MessageSection.noticeKind(model.messageSection) {
+            NoticeListView(model: model, kind: kind, topInset: topInset)
+        } else {
+            PrivateMessagesView(model: model, topInset: topInset)
+        }
+    }
+}
+
+/// Private messages: conversations on the left, the open one on the right.
+private struct PrivateMessagesView: View {
+    @ObservedObject var model: AppModel
+    var topInset: CGFloat = 0
     @StateObject private var inbox = MessageInbox()
+    @AppStorage(Preferences.markMessagesRead) private var marksRead = true
+    @FocusState private var composing: Bool
     private let listWidth: CGFloat = 300
+
+    private var context: MessageInbox.Context {
+        MessageInbox.Context(
+            api: model.api, account: model.profile?.id, marksReadOnOpen: marksRead,
+            unreadChanged: { [model] in model.refreshMessageUnread() })
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -17,9 +39,9 @@ struct MessagesView: View {
             conversation.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
-            if inbox.sessions.isEmpty && !inbox.loadingSessions { inbox.reload(api: model.api) }
+            if inbox.sessions.isEmpty && !inbox.loadingSessions { inbox.reload(context) }
         }
-        .onChange(of: model.messagesRefresh) { _, _ in inbox.reload(api: model.api) }
+        .onChange(of: model.messagesRefresh) { _, _ in inbox.reload(context) }
         .onDisappear { inbox.cancel() }
     }
 
@@ -30,7 +52,7 @@ struct MessagesView: View {
             LazyVStack(spacing: 2) {
                 ForEach(inbox.sessions) { session in
                     Button {
-                        inbox.select(session, api: model.api)
+                        inbox.select(session, context)
                     } label: {
                         SessionRow(session: session, selected: session.id == inbox.selectedID)
                     }
@@ -43,10 +65,10 @@ struct MessagesView: View {
                 } else if let error = inbox.sessionsError {
                     VStack(spacing: 8) {
                         Text(error).font(GlassTheme.metadataFont).foregroundStyle(.secondary)
-                        Button("重试") { inbox.reload(api: model.api) }
+                        Button("重试") { inbox.reload(context) }
                     }.padding(16)
                 } else if inbox.moreSessions != nil {
-                    Button("加载更多会话") { inbox.loadMoreSessions(api: model.api) }
+                    Button("加载更多会话") { inbox.loadMoreSessions(context) }
                         .font(GlassTheme.labelFont).padding(12)
                 } else if inbox.sessions.isEmpty {
                     ContentUnavailableView(
@@ -103,10 +125,10 @@ struct MessagesView: View {
                 } else if let error = inbox.messagesError {
                     VStack(spacing: 8) {
                         Text(error).font(GlassTheme.metadataFont).foregroundStyle(.secondary)
-                        Button("重试") { inbox.retryMessages(api: model.api) }
+                        Button("重试") { inbox.retryMessages(context) }
                     }.padding(8)
                 } else if inbox.olderMessages != nil {
-                    Button("加载更早的消息") { inbox.loadOlderMessages(api: model.api) }
+                    Button("加载更早的消息") { inbox.loadOlderMessages(context) }
                         .font(GlassTheme.labelFont)
                 }
                 ForEach(inbox.messages) { message in
@@ -122,19 +144,54 @@ struct MessagesView: View {
     }
 
     private func footer(_ session: MessageSession) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "info.circle")
-            Text("暂不支持在 BiliNext 中发送私信，在这里查看不会标记为已读。")
-            if session.kind == 1,
-                let url = URL(
-                    string: "https://message.bilibili.com/#/whisper/mid\(session.talkerID)")
-            {
-                Link("在网页中回复", destination: url)
+        VStack(alignment: .leading, spacing: 6) {
+            if let error = inbox.sendError ?? inbox.readError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(GlassTheme.captionFont).foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("发消息…", text: $inbox.draft, axis: .vertical)
+                    .textFieldStyle(.plain).font(GlassTheme.bodyFont)
+                    .lineLimit(1...5)
+                    .focused($composing)
+                    .onSubmit { inbox.send(context) }
+                    .disabled(inbox.sending || model.profile == nil)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(
+                        Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                Button {
+                    inbox.send(context)
+                } label: {
+                    if inbox.sending {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "paperplane.fill")
+                    }
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(!canSend)
+                .help("发送（↩）")
+                .accessibilityLabel("发送")
+            }
+            HStack(spacing: 6) {
+                Text(
+                    marksRead ? "打开会话会将其标记为已读；发送前请确认内容，发出后无法在此撤回。" : "发送前请确认内容，发出后无法在此撤回。")
+                Spacer(minLength: 0)
+                if session.kind == 1,
+                    let url = URL(
+                        string: "https://message.bilibili.com/#/whisper/mid\(session.talkerID)")
+                {
+                    Link("在网页中打开", destination: url)
+                }
+            }
+            .font(GlassTheme.captionFont).foregroundStyle(.secondary)
         }
-        .font(GlassTheme.captionFont).foregroundStyle(.secondary)
         .padding(.horizontal, 20).padding(.vertical, 10)
+    }
+
+    private var canSend: Bool {
+        !inbox.sending && model.profile != nil
+            && !inbox.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 

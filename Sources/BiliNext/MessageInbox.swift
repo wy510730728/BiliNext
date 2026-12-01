@@ -1,8 +1,8 @@
 import BiliNextCore
 import Foundation
 
-/// The inbox page's conversations and the open conversation. Read-only: loading never marks
-/// anything as read and nothing is sent.
+/// The inbox page's conversations and the open conversation. Reading never changes the
+/// account; the two writes, marking read and sending, follow only the user's own click.
 @MainActor
 final class MessageInbox: ObservableObject {
     @Published private(set) var sessions: [MessageSession] = []
@@ -16,6 +16,11 @@ final class MessageInbox: ObservableObject {
     @Published private(set) var messagesError: String?
     @Published private(set) var olderMessages: Int64?
 
+    @Published var draft = ""
+    @Published private(set) var sending = false
+    @Published private(set) var sendError: String?
+    @Published private(set) var readError: String?
+
     private var sessionTask: Task<Void, Never>?
     private var messageTask: Task<Void, Never>?
     private var sessionGeneration = UUID()
@@ -23,29 +28,76 @@ final class MessageInbox: ObservableObject {
 
     var selected: MessageSession? { sessions.first { $0.id == selectedID } }
 
+    /// What the inbox needs from its page for account writes.
+    struct Context {
+        let api: BilibiliAPI
+        /// The signed-in account; writes are bound to it and refused once it changes.
+        let account: Int64?
+        let marksReadOnOpen: Bool
+        /// Called after Bilibili's unread counts may have changed.
+        let unreadChanged: () -> Void
+    }
+
     /// Rereads the first page of conversations and the open conversation.
-    func reload(api: BilibiliAPI) {
-        loadSessions(api: api, append: false)
+    func reload(_ context: Context) {
+        loadSessions(context, append: false)
     }
 
-    func loadMoreSessions(api: BilibiliAPI) {
+    func loadMoreSessions(_ context: Context) {
         guard moreSessions != nil, !loadingSessions else { return }
-        loadSessions(api: api, append: true)
+        loadSessions(context, append: true)
     }
 
-    func select(_ session: MessageSession, api: BilibiliAPI) {
+    /// Opens a conversation the user clicked; only this marks it as read.
+    func select(_ session: MessageSession, _ context: Context) {
         guard session.id != selectedID else { return }
         selectedID = session.id
-        loadMessages(api: api, append: false)
+        draft = ""
+        sendError = nil
+        loadMessages(context, append: false, markRead: context.marksReadOnOpen)
     }
 
-    func loadOlderMessages(api: BilibiliAPI) {
+    func loadOlderMessages(_ context: Context) {
         guard olderMessages != nil, !loadingMessages else { return }
-        loadMessages(api: api, append: true)
+        loadMessages(context, append: true, markRead: false)
     }
 
-    func retryMessages(api: BilibiliAPI) {
-        loadMessages(api: api, append: !messages.isEmpty)
+    func retryMessages(_ context: Context) {
+        loadMessages(context, append: !messages.isEmpty, markRead: false)
+    }
+
+    /// Sends the draft once. On any failure the draft stays for the user to decide; a lost
+    /// response is reported as unknown rather than resent.
+    func send(_ context: Context) {
+        guard !sending, let session = selected, let account = context.account else { return }
+        let text = draft
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let generation = messageGeneration
+        sending = true
+        sendError = nil
+        Task { [weak self] in
+            do {
+                try await context.api.sendMessage(text, to: session, from: account)
+                guard let self else { return }
+                self.sending = false
+                guard self.selectedID == session.id else { return }
+                if self.draft == text { self.draft = "" }
+                // Sending marks the conversation read on Bilibili; show the sent message.
+                self.clearUnread(session.id)
+                context.unreadChanged()
+                if self.messageGeneration == generation {
+                    self.loadMessages(context, append: false, markRead: false)
+                }
+            } catch let error as APIError {
+                guard let self else { return }
+                self.sending = false
+                self.sendError = error.message
+            } catch {
+                guard let self else { return }
+                self.sending = false
+                self.sendError = "发送结果未知，请刷新确认是否已发出，避免重复发送"
+            }
+        }
     }
 
     func cancel() {
@@ -53,7 +105,7 @@ final class MessageInbox: ObservableObject {
         messageTask?.cancel()
     }
 
-    private func loadSessions(api: BilibiliAPI, append: Bool) {
+    private func loadSessions(_ context: Context, append: Bool) {
         sessionTask?.cancel()
         let generation = UUID()
         sessionGeneration = generation
@@ -62,7 +114,7 @@ final class MessageInbox: ObservableObject {
         sessionsError = nil
         sessionTask = Task { [weak self] in
             do {
-                let page = try await api.messageSessions(before: cursor)
+                let page = try await context.api.messageSessions(before: cursor)
                 guard let self, !Task.isCancelled, self.sessionGeneration == generation else {
                     return
                 }
@@ -74,8 +126,9 @@ final class MessageInbox: ObservableObject {
                 self.moreSessions = page.next == cursor ? nil : page.next
                 self.loadingSessions = false
                 if !append {
+                    // Showing a conversation on load is not the user opening it.
                     if self.selected == nil { self.selectedID = self.sessions.first?.id }
-                    self.loadMessages(api: api, append: false)
+                    self.loadMessages(context, append: false, markRead: false)
                 }
             } catch {
                 guard let self, !Task.isCancelled, self.sessionGeneration == generation else {
@@ -87,10 +140,11 @@ final class MessageInbox: ObservableObject {
         }
     }
 
-    private func loadMessages(api: BilibiliAPI, append: Bool) {
+    private func loadMessages(_ context: Context, append: Bool, markRead: Bool) {
         messageTask?.cancel()
         let generation = UUID()
         messageGeneration = generation
+        readError = nil
         guard let session = selected else {
             messages = []
             olderMessages = nil
@@ -107,7 +161,7 @@ final class MessageInbox: ObservableObject {
         messagesError = nil
         messageTask = Task { [weak self] in
             do {
-                let history = try await api.messageHistory(with: session, before: cursor)
+                let history = try await context.api.messageHistory(with: session, before: cursor)
                 guard let self, !Task.isCancelled, self.messageGeneration == generation else {
                     return
                 }
@@ -117,6 +171,9 @@ final class MessageInbox: ObservableObject {
                 }.sorted { $0.seqno < $1.seqno }
                 self.olderMessages = history.older == cursor ? nil : history.older
                 self.loadingMessages = false
+                if markRead, session.unread > 0, let latest = self.messages.last?.seqno {
+                    await self.markRead(session, upTo: latest, context)
+                }
             } catch {
                 guard let self, !Task.isCancelled, self.messageGeneration == generation else {
                     return
@@ -125,5 +182,24 @@ final class MessageInbox: ObservableObject {
                 self.loadingMessages = false
             }
         }
+    }
+
+    /// Acknowledges what the user has just seen. Failures leave the count and are not retried.
+    private func markRead(_ session: MessageSession, upTo seqno: Int64, _ context: Context) async {
+        guard let account = context.account else { return }
+        do {
+            try await context.api.markMessagesRead(
+                in: session, upTo: seqno, expectedUserID: account)
+            clearUnread(session.id)
+            context.unreadChanged()
+        } catch {
+            if selectedID == session.id { readError = "未能标记为已读：" + error.localizedDescription }
+        }
+    }
+
+    private func clearUnread(_ id: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == id }), sessions[index].unread != 0
+        else { return }
+        sessions[index].unread = 0
     }
 }

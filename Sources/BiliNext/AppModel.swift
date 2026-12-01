@@ -101,8 +101,12 @@ final class AppModel: ObservableObject {
     @Published var dynamicMode = "视频"
     @Published var timelineRefresh = 0
     @Published var messagesRefresh = 0
-    /// Unread private messages for the sidebar badge, kept by the workspace.
+    /// 私信 or a notification list's title; each section is its own retained page.
+    @Published var messageSection = MessageSection.privateMessages
+    /// Unread private messages and notifications for the sidebar badge, kept by the workspace.
     @Published var messageUnread = 0
+    /// Unread counts per message section, for the toolbar.
+    @Published var messageSectionUnread: [String: Int] = [:]
     var messageUnreadTask: Task<Void, Never>?
     @Published var catalogRefresh = 0
     @Published var searchOrder = "totalrank"

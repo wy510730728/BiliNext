@@ -324,6 +324,7 @@ extension AppModel {
         switch destination {
         case .home: return "首页:\(homeSection)"
         case .dynamic: return "动态:\(dynamicMode)"
+        case .messages: return "消息:\(messageSection)"
         case .favorites:
             let key = "收藏:\(folderID)"
             if browseInstances[key] != nil { return key }
@@ -341,7 +342,7 @@ extension AppModel {
                 return loaded.key
             }
             return key
-        case .search, .messages, .history, .watchLater: return destination.rawValue
+        case .search, .history, .watchLater: return destination.rawValue
         }
     }
 
@@ -356,6 +357,7 @@ extension AppModel {
         instance.menu = destination
         instance.homeSection = homeSection
         instance.dynamicMode = dynamicMode
+        instance.messageSection = messageSection
         instance.folderID = folderID
         instance.playbackTabActive = false
         if destination == .favorites {
