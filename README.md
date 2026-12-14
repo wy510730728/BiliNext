@@ -7,6 +7,10 @@
 <p align="center">使用 SwiftUI 与 AppKit 构建的原生 macOS 哔哩哔哩客户端。</p>
 
 <p align="center">
+  <strong>简体中文</strong> · <a href="README.ja.md">日本語</a>
+</p>
+
+<p align="center">
   <a href="#安装">安装</a> ·
   <a href="docs/DEVELOPMENT.md">本地开发</a> ·
   <a href="LICENSE">GPL-3.0</a>
