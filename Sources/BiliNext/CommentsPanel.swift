@@ -53,7 +53,8 @@ private struct CommentPanelContent: View {
         VStack(spacing: 0) {
             pages
             CommentComposerBar(
-                composer: composer, fallback: defaultTarget, active: isActive,
+                composer: composer, emotes: model.services.commentEmotes,
+                fallback: defaultTarget, active: isActive,
                 login: { model.loginPresented = true })
         }
         .environment(\.commentComposer, composer)
@@ -696,10 +697,12 @@ private struct CommentPageHeader: View {
 /// chose 回复 on a comment; sending is one POST that is never repeated on its own.
 private struct CommentComposerBar: View {
     let composer: CommentComposerModel
+    let emotes: CommentEmoteStore
     let fallback: CommentComposerModel.Target
     let active: Bool
     let login: () -> Void
     @FocusState private var focused: Bool
+    @State private var pickingEmote = false
 
     private var target: CommentComposerModel.Target { composer.target(fallback) }
 
@@ -735,6 +738,19 @@ private struct CommentComposerBar: View {
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(
                             Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                    Button {
+                        emotes.prepare(account: composer.accountID)
+                        pickingEmote.toggle()
+                    } label: {
+                        Image(systemName: "face.smiling").font(GlassTheme.iconFont)
+                            .iconControlFrame()
+                    }
+                    .buttonStyle(InteractionButtonStyle())
+                    .disabled(composer.sending)
+                    .help("表情").accessibilityLabel("插入表情")
+                    .popover(isPresented: $pickingEmote, arrowEdge: .top) {
+                        CommentEmotePicker(store: emotes) { composer.insert($0) }
+                    }
                     Button(action: send) {
                         if composer.sending {
                             ProgressView().controlSize(.small)
