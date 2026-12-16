@@ -11,6 +11,7 @@ final class AppModelServices {
     let downloads: DownloadManager
     let hoverPreview: HoverPreview
     lazy var playbackPrefetch = PlaybackPrefetch(api: api)
+    lazy var commentEmotes = CommentEmoteStore(api: api)
     let browsePageLoader: (BrowsePageRequest) async throws -> BrowsePageResult
     let profileLoader: () async throws -> UserProfile
     let favoriteFolderLoader: (Int64) async throws -> [FavoriteFolder]
@@ -48,6 +49,7 @@ final class AppModelServices {
     func updateAccountGeneration(_ generation: UUID) {
         account.updateGeneration(generation)
         loadedFollowedLives?.reset()
+        commentEmotes.reset()
         owner?.publishWatchLaterBusy()
     }
 

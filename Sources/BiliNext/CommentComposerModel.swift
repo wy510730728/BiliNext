@@ -78,6 +78,8 @@ final class CommentComposerModel {
     }
 
     var signedIn: Bool { (currentContext()?.userID ?? 0) > 0 }
+    /// The account the panel writes as, for account-bound reads such as emote packages.
+    var accountID: Int64? { context == currentContext() ? context?.userID : nil }
 
     var canSend: Bool {
         !sending && signedIn && context == currentContext()
@@ -93,6 +95,12 @@ final class CommentComposerModel {
         chosenTarget = Target(root: root, parent: parent?.id == root.id ? nil : parent)
         error = nil
         focusRequest += 1
+    }
+
+    /// Adds an emote's text at the end of the draft; SwiftUI does not expose the caret.
+    func insert(_ text: String) {
+        guard !sending, !text.isEmpty else { return }
+        draft += text
     }
 
     /// Returns to the page's default target, keeping the draft.

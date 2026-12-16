@@ -24,7 +24,24 @@ private struct PrivateMessagesView: View {
     @StateObject private var inbox = MessageInbox()
     @AppStorage(Preferences.markMessagesRead) private var marksRead = true
     @FocusState private var composing: Bool
+    @ObservedObject private var emoteStore: CommentEmoteStore
+    @State private var pickingEmote = false
     private let listWidth: CGFloat = 300
+
+    init(model: AppModel, topInset: CGFloat = 0) {
+        self.model = model
+        self.topInset = topInset
+        emoteStore = model.services.commentEmotes
+    }
+
+    /// Images for emote texts: the conversation's own `e_infos`, then the account's panel.
+    private var emotes: [String: URL] {
+        var known: [String: URL] = [:]
+        for package in emoteStore.packages where !package.isText {
+            for emote in package.emotes { if let url = emote.url { known[emote.text] = url } }
+        }
+        return known.merging(inbox.emotes) { _, conversation in conversation }
+    }
 
     private var context: MessageInbox.Context {
         MessageInbox.Context(
@@ -40,6 +57,7 @@ private struct PrivateMessagesView: View {
         }
         .onAppear {
             if inbox.sessions.isEmpty && !inbox.loadingSessions { inbox.reload(context) }
+            emoteStore.prepare(account: model.profile?.id)
         }
         .onChange(of: model.messagesRefresh) { _, _ in inbox.reload(context) }
         .onDisappear { inbox.cancel() }
@@ -131,10 +149,11 @@ private struct PrivateMessagesView: View {
                     Button("加载更早的消息") { inbox.loadOlderMessages(context) }
                         .font(GlassTheme.labelFont)
                 }
+                let emotes = emotes
                 ForEach(inbox.messages) { message in
                     MessageBubble(
                         message: message, mine: message.senderID == model.profile?.id,
-                        model: model)
+                        emotes: emotes, model: model)
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 16)
@@ -159,6 +178,21 @@ private struct PrivateMessagesView: View {
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(
                         Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                Button {
+                    emoteStore.prepare(account: model.profile?.id)
+                    pickingEmote.toggle()
+                } label: {
+                    Image(systemName: "face.smiling").font(GlassTheme.iconFont)
+                        .iconControlFrame()
+                }
+                .buttonStyle(InteractionButtonStyle())
+                .disabled(inbox.sending || model.profile == nil)
+                .help("表情").accessibilityLabel("插入表情")
+                .popover(isPresented: $pickingEmote, arrowEdge: .top) {
+                    CommentEmotePicker(store: emoteStore) { text in
+                        if !inbox.sending { inbox.draft += text }
+                    }
+                }
                 Button {
                     inbox.send(context)
                 } label: {
@@ -252,7 +286,9 @@ struct UnreadBadge: View {
 private struct MessageBubble: View {
     let message: PrivateMessage
     let mine: Bool
+    var emotes: [String: URL] = [:]
     let model: AppModel
+    @ObservedObject private var images = EmoteCache.shared
 
     var body: some View {
         VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
@@ -266,7 +302,7 @@ private struct MessageBubble: View {
     @ViewBuilder private var content: some View {
         switch message.content {
         case .text(let text):
-            Text(text).font(GlassTheme.bodyFont).lineSpacing(3).textSelection(.enabled)
+            emoteText(text).font(GlassTheme.bodyFont).lineSpacing(3).textSelection(.enabled)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(bubbleFill, in: RoundedRectangle(cornerRadius: 14))
                 .frame(maxWidth: 480, alignment: mine ? .trailing : .leading)
@@ -320,6 +356,29 @@ private struct MessageBubble: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.vertical, 6)
         }
+    }
+
+    /// Text with emotes such as `[doge]` drawn inline. Only emotes are marked up here; BV
+    /// IDs and times stay text, since a conversation has no player to seek.
+    private func emoteText(_ text: String) -> Text {
+        let used = emotes.filter { text.contains($0.key) }
+        guard !used.isEmpty else { return Text(text) }
+        var result = Text("")
+        for segment in CommentSegment.split(text: text, emotes: used) {
+            let piece: Text
+            switch segment {
+            case .emote(let key, let url):
+                piece =
+                    images.image(for: url).map { Text(Image(nsImage: $0)).baselineOffset(-4) }
+                    ?? Text(key)
+            case .text(let value), .video(let value), .time(let value, _), .mention(let value):
+                piece = Text(value)
+            case .link(let value, _):
+                piece = Text(value)
+            }
+            result = Text("\(result)\(piece)")
+        }
+        return result
     }
 
     private var bubbleFill: Color {

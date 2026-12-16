@@ -15,6 +15,8 @@ final class MessageInbox: ObservableObject {
     @Published private(set) var loadingMessages = false
     @Published private(set) var messagesError: String?
     @Published private(set) var olderMessages: Int64?
+    /// Emote images seen in loaded conversations, keyed by text such as `[doge]`.
+    @Published private(set) var emotes: [String: URL] = [:]
 
     @Published var draft = ""
     @Published private(set) var sending = false
@@ -170,6 +172,9 @@ final class MessageInbox: ObservableObject {
                     seen.insert($0.seqno).inserted
                 }.sorted { $0.seqno < $1.seqno }
                 self.olderMessages = history.older == cursor ? nil : history.older
+                if !history.emotes.isEmpty {
+                    self.emotes.merge(history.emotes) { _, new in new }
+                }
                 self.loadingMessages = false
                 if markRead, session.unread > 0, let latest = self.messages.last?.seqno {
                     await self.markRead(session, upTo: latest, context)
