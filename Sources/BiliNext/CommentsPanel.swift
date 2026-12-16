@@ -25,10 +25,55 @@ private struct CommentPanelContent: View {
     let isVisible: Bool
     @State private var routes: [CommentRoute] = []
     @State private var viewer: PictureViewerState?
+    @State private var composer: CommentComposerModel
     let interactions: CommentInteractionModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(
+        model: AppModel, isActive: Bool, isVisible: Bool, interactions: CommentInteractionModel
+    ) {
+        self.model = model
+        self.isActive = isActive
+        self.isVisible = isVisible
+        self.interactions = interactions
+        _composer = State(initialValue: CommentComposerModel(model: model))
+    }
+
+    /// What the input answers when the user has not chosen a reply: the video on the list,
+    /// the root comment inside its thread or conversation.
+    private var defaultTarget: CommentComposerModel.Target {
+        switch routes.last {
+        case .thread(let root, _, _, _), .dialog(let root, _, _, _):
+            CommentComposerModel.Target(root: root)
+        case nil: .video
+        }
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            pages
+            CommentComposerBar(
+                composer: composer, fallback: defaultTarget, active: isActive,
+                login: { model.loginPresented = true })
+        }
+        .environment(\.commentComposer, composer)
+        .onChange(of: routes) { _, _ in composer.clearTarget() }
+        .onChange(of: composer.posted.count) { _, _ in showPostedReply() }
+    }
+
+    /// A reply sent from the list opens its thread at the new reply, as the list itself only
+    /// previews replies.
+    private func showPostedReply() {
+        guard routes.isEmpty, let last = composer.posted.last, let root = last.target.root,
+            let aid = model.detail?.video.aid
+        else { return }
+        push(
+            .thread(
+                root, aid: aid, uploaderID: model.commentListForCurrentContext().uploaderID,
+                focus: last.comment))
+    }
+
+    private var pages: some View {
         ZStack {
             // Pages sit directly on the panel's glass, so only the top one is shown.
             CommentListPage(
@@ -167,6 +212,7 @@ private struct CommentListPage: View {
     let push: (CommentRoute) -> Void
     @State private var sort = "hot"
     @StateObject private var loader: CommentPageLoader
+    @Environment(\.commentComposer) private var composer
 
     init(
         model: AppModel, isActive: Bool, firstPageOnly: Bool,
@@ -221,15 +267,22 @@ private struct CommentListPage: View {
                 .padding(.bottom, 12)
             }
         }
+        .environment(\.replyToComment) { comment in composer?.reply(to: comment) }
         .onChange(of: scope, initial: true) { _, _ in update() }
         .onChange(of: isActive) { _, _ in update() }
         .onChange(of: firstPageOnly) { _, _ in update() }
+        .onChange(of: composer?.posted.count ?? 0) { _, _ in insertPosted() }
         .onAppear(perform: update)
         .onDisappear(perform: loader.deactivate)
     }
 
     private func update() {
         loader.update(scope: scope, active: isActive, firstPageOnly: firstPageOnly)
+        insertPosted()
+    }
+
+    private func insertPosted() {
+        for posted in composer?.posted ?? [] { loader.insertPosted(posted.comment) }
     }
 
     private func openThread(_ comment: Comment, focus: Comment? = nil) {
@@ -253,6 +306,7 @@ private struct CommentThreadPage: View {
     @State private var highlightTask: Task<Void, Never>?
     @State private var collapsed = Set<Int64>()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.commentComposer) private var composer
 
     init(
         model: AppModel, root: Comment, aid: Int64, uploaderID: Int64, focus: Comment?,
@@ -336,11 +390,13 @@ private struct CommentThreadPage: View {
                 .onAppear { reveal(in: rows.map(\.id), proxy: proxy) }
             }
         }
+        .environment(\.replyToComment) { comment in composer?.reply(to: root, parent: comment) }
         .onAppear(perform: update)
         .onChange(of: isActive) { _, _ in
             if !isActive { cancelHighlight() }
             update()
         }
+        .onChange(of: composer?.posted.count ?? 0) { _, _ in insertPosted() }
         .onDisappear {
             loader.deactivate()
             cancelHighlight()
@@ -350,6 +406,10 @@ private struct CommentThreadPage: View {
     private func update() {
         loader.update(
             scope: .init(aid: aid, kind: .thread(root: root.id)), active: isActive, focus: focus)
+    }
+
+    private func insertPosted() {
+        for posted in composer?.posted ?? [] { loader.insertPosted(posted.comment) }
     }
 
     private func cancelHighlight() {
@@ -562,6 +622,7 @@ private struct CommentDialogPage: View {
     let isActive: Bool
     let pop: () -> Void
     @StateObject private var loader: CommentPageLoader
+    @Environment(\.commentComposer) private var composer
 
     init(
         model: AppModel, root: Comment, aid: Int64, dialogID: Int64, uploaderID: Int64,
@@ -598,6 +659,7 @@ private struct CommentDialogPage: View {
                 .padding(.bottom, 12)
             }
         }
+        .environment(\.replyToComment) { comment in composer?.reply(to: root, parent: comment) }
         .onAppear(perform: update)
         .onChange(of: isActive) { _, _ in update() }
         .onDisappear(perform: loader.deactivate)
@@ -627,6 +689,90 @@ private struct CommentPageHeader: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 8)
         .overlay(alignment: .bottom) { Divider().opacity(0.5) }
+    }
+}
+
+/// The input under the comment pages. It answers the page's default target unless the user
+/// chose 回复 on a comment; sending is one POST that is never repeated on its own.
+private struct CommentComposerBar: View {
+    let composer: CommentComposerModel
+    let fallback: CommentComposerModel.Target
+    let active: Bool
+    let login: () -> Void
+    @FocusState private var focused: Bool
+
+    private var target: CommentComposerModel.Target { composer.target(fallback) }
+
+    var body: some View {
+        @Bindable var composer = composer
+        VStack(alignment: .leading, spacing: 6) {
+            if let chosen = composer.chosenTarget, let name = chosen.addressee {
+                HStack(spacing: 4) {
+                    Text("回复 @\(name)").lineLimit(1)
+                    Button {
+                        composer.clearTarget()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain).help("取消回复").accessibilityLabel("取消回复")
+                    Spacer(minLength: 0)
+                }
+                .font(GlassTheme.captionFont).foregroundStyle(.secondary)
+            }
+            if let error = composer.error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(GlassTheme.captionFont).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if composer.signedIn {
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField(placeholder, text: $composer.draft, axis: .vertical)
+                        .textFieldStyle(.plain).font(GlassTheme.bodyFont)
+                        .lineLimit(1...6)
+                        .focused($focused)
+                        .onSubmit(send)
+                        .disabled(composer.sending)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(
+                            Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                    Button(action: send) {
+                        if composer.sending {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "paperplane.fill")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .disabled(!composer.canSend)
+                    .help(target.root == nil ? "发布评论（↩）" : "发布回复（↩）")
+                    .accessibilityLabel(target.root == nil ? "发布评论" : "发布回复")
+                }
+                if composer.draft.count > CommentLimits.characters - 100 {
+                    Text("\(composer.draft.count) / \(CommentLimits.characters)")
+                        .font(GlassTheme.captionFont).monospacedDigit()
+                        .foregroundStyle(
+                            composer.draft.count > CommentLimits.characters
+                                ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                }
+            } else {
+                Button("登录后发表评论", action: login)
+                    .buttonStyle(InteractionButtonStyle(kind: .row))
+                    .font(GlassTheme.labelFont).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .overlay(alignment: .top) { Divider().opacity(0.5) }
+        .onChange(of: composer.focusRequest) { _, _ in if active { focused = true } }
+    }
+
+    private var placeholder: String {
+        target.addressee.map { "回复 @\($0)…" } ?? "发一条友善的评论…"
+    }
+
+    private func send() {
+        guard active, composer.canSend else { return }
+        composer.submit(fallback)
     }
 }
 
@@ -691,6 +837,7 @@ struct CommentRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.openMemberSpace) private var openMemberSpace
+    @Environment(\.replyToComment) private var replyToComment
     init(
         comment: Comment, uploaderID: Int64, compact: Bool = false, showsReplies: Bool = true,
         openDialog: (() -> Void)? = nil, openReply: ((Comment) -> Void)? = nil,
@@ -746,6 +893,10 @@ struct CommentRow: View {
                     .lineLimit(1).fixedSize().font(GlassTheme.captionFont.weight(.medium))
                     .foregroundStyle(.secondary)
             }
+            if let replyToComment {
+                Button("回复") { replyToComment(comment) }.buttonStyle(.plain)
+                    .help("回复 \(comment.author)")
+            }
             if let openDialog {
                 Button("查看对话", action: openDialog).buttonStyle(.plain)
                     .foregroundStyle(GlassTheme.accent)
@@ -778,6 +929,7 @@ struct CommentRow: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(comment.text, forType: .string)
         }
+        if let replyToComment { Button("回复") { replyToComment(comment) } }
         if let openThread { Button("查看全部回复", action: openThread) }
     }
 
@@ -1196,10 +1348,29 @@ private struct CommentInteractionsKey: EnvironmentKey {
     static let defaultValue: CommentInteractionModel? = nil
 }
 
+private struct CommentComposerKey: EnvironmentKey {
+    static let defaultValue: CommentComposerModel? = nil
+}
+
+private struct ReplyToCommentKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (Comment) -> Void)? = nil
+}
+
 extension EnvironmentValues {
     var commentInteractions: CommentInteractionModel? {
         get { self[CommentInteractionsKey.self] }
         set { self[CommentInteractionsKey.self] = newValue }
+    }
+
+    var commentComposer: CommentComposerModel? {
+        get { self[CommentComposerKey.self] }
+        set { self[CommentComposerKey.self] = newValue }
+    }
+
+    /// Set by each page to point the composer at a comment it shows; nil hides 回复.
+    var replyToComment: (@MainActor (Comment) -> Void)? {
+        get { self[ReplyToCommentKey.self] }
+        set { self[ReplyToCommentKey.self] = newValue }
     }
 
     /// The open video's length, so only timestamps inside it become seek links.

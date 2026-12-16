@@ -249,6 +249,11 @@ private final class CommentForest: Sendable {
         self.roots = roots
     }
 }
+public enum CommentLimits {
+    /// The web client's limit for one comment.
+    public static let characters = 1000
+}
+
 public struct CommentPage: Sendable {
     public let comments: [Comment]
     public let count: Int
@@ -273,6 +278,33 @@ extension BilibiliAPI {
                 "type": "1", "oid": String(aid), "rpid": String(replyID),
                 "action": liked ? "1" : "0",
             ], expectedUserID: expectedUserID)
+    }
+
+    /// Posts one comment under a video from the signed-in account: a root comment when `root`
+    /// is 0, otherwise a reply in that thread to `parent` (the root itself, or a reply in it).
+    /// The single POST is never retried, since a lost response may still have published it.
+    /// Returns the published comment when Bilibili echoes it back.
+    public func addComment(
+        aid: Int64, text: String, root: Int64 = 0, parent: Int64 = 0, expectedUserID: Int64
+    ) async throws -> Comment? {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { throw APIError(code: -1, message: "评论内容不能为空") }
+        guard message.count <= CommentLimits.characters else {
+            throw APIError(code: -1, message: "评论最多 \(CommentLimits.characters) 字")
+        }
+        guard aid > 0, expectedUserID > 0, root >= 0, parent >= 0, (root == 0) == (parent == 0)
+        else { throw APIError(code: -1, message: "评论或账号参数无效") }
+        guard
+            officialPlayerCookies().contains(where: { $0.name == "SESSDATA" && !$0.value.isEmpty })
+        else { throw APIError(code: -101, message: "请先登录") }
+        var form = ["type": "1", "oid": String(aid), "message": message, "plat": "1"]
+        if root > 0 {
+            form["root"] = String(root)
+            form["parent"] = String(parent)
+        }
+        let data = try await request(
+            "/x/v2/reply/add", form: form, expectedUserID: expectedUserID)
+        return (data["reply"] as? [String: Any]).flatMap(Comment.parse)
     }
 
     public func videoRelation(bvid: String) async throws -> VideoRelation {

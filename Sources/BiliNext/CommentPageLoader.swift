@@ -110,6 +110,23 @@ final class CommentPageLoader: ObservableObject {
         loadNext()
     }
 
+    /// Shows a comment the viewer just published without reloading: a root comment after the
+    /// pinned one in a list, a reply at the end of its thread. Others are left out.
+    func insertPosted(_ comment: Comment) {
+        guard let scope, comment.id > 0, !comments.contains(where: { $0.id == comment.id })
+        else { return }
+        switch scope.kind {
+        case .list where comment.rootID == 0:
+            comments.insert(comment, at: comments.prefix(while: \.pinned).count)
+        case .thread(let root) where comment.rootID == root:
+            comments.append(comment)
+            // The thread page scrolls to and highlights its focus once the row exists.
+            pendingFocus = comment.id
+        default: return
+        }
+        count += 1
+    }
+
     func revealFocus(_ id: Int64) {
         if pendingFocus == id { pendingFocus = nil }
     }
