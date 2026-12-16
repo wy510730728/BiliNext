@@ -129,7 +129,7 @@ Arc 風のシェル：壁紙背景の上にサイドバー、コンテンツは�
 | パネル | 内容 |
 | --- | --- |
 | 简介 | タイトル、簡介、タグ、稿件番号（自動展開は設定）、分 P・合集一覧、関連おすすめ、UP 主 |
-| 评论 | 最熱／最新の並べ替え、ツリー返信、ページング、返信位置へのジャンプ、コメントいいね。長文の常時展開は設定 |
+| 评论 | 最熱／最新の並べ替え、ツリー返信、ページング、返信位置へのジャンプ、コメントいいね、テキストコメントの投稿と返信（パネル下部の入力欄、各行の「回复」）。長文の常時展開は設定 |
 | 字幕 | 字幕スクリプトの検索、一文／段落表示、再生追従、クリックでジャンプ、全文コピー、現在時刻リンクのコピー |
 | 弹幕 | 弾幕一覧と設定 |
 
@@ -224,7 +224,7 @@ Arc 風のシェル：壁紙背景の上にサイドバー、コンテンツは�
 | 一覧 | `wbi/index/top/feed/rcmd`、`popular`、`ranking/v2`、`wbi/search/type`、`/pgc/season/index/result` |
 | 動画 | `view`、`view/detail`、`archive/related`、`/x/player/wbi/playurl`、`/x/player/wbi/v2`、`videoshot`、`online/total`、`/pgc/view/web/season` |
 | 弾幕 | `/x/v2/dm/web/seg.so`、高能進度 `bvc.bilivideo.com/pbp/data` |
-| コメント | `/x/v2/reply`、`reply/reply`、`reply/dialog/cursor`、`reply/action` |
+| コメント | `/x/v2/reply`、`reply/reply`、`reply/dialog/cursor`、`reply/action`、`reply/add` |
 | 書き込み | `archive/like`、`like/triple`、`coin/add`、`fav/resource/batch-deal`、`fav/folder/add|edit|del`、`relation/modify`、`toview/add|dels`、`click-interface/web/heartbeat` |
 | ライブラリ | `fav/folder/*`、`fav/resource/list`、`history/cursor`、`history/search`、`toview/web` |
 | 動態・スペース | `web-dynamic/v1/feed/all`、`web-interface/card`、`space/arc/list`、`space/wbi/arc/search`、`space/top/arc`、合集・系列 |
@@ -239,7 +239,7 @@ Arc 風のシェル：壁紙背景の上にサイドバー、コンテンツは�
 
 ## 9. 未対応・今後の課題
 
-- 私信の画像・スタンプ送信と撤回、スタンプ画像の表示、通知への返信といいね、投稿、動態の作成、コメント返信・投稿、弾幕送信。
+- 私信の画像・スタンプ送信と撤回、スタンプ画像の表示、通知への返信といいね、投稿、動態の作成、画像付きコメントとコメント削除、弾幕送信。
 - HDR／ドルビービジョン、ピクチャインピクチャ、DASH 分離トラックのダウンロード結合、レジューム、DLNA、WebDAV。
 - 番剧と公式コアの履歴報告、履歴削除、追番。
 - 検索の他カテゴリ、分区ランキング、動態のネイティブ詳細と UP 主フィルタ、スペースの動態などの他セクション。
