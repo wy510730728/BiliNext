@@ -91,13 +91,97 @@ struct CommentLikeRequestTests {
     }
 }
 
+// Shares the serialized suite: the mock protocol's handler is process-wide.
+extension CommentLikeRequestTests {
+    private func form(_ request: URLRequest) -> [String: String] {
+        var components = URLComponents()
+        components.percentEncodedQuery = String(data: request.httpBody ?? Data(), encoding: .utf8)
+        return Dictionary(
+            uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+    }
+
+    @Test func rootCommentsAndRepliesPostTheWebFormOnceForTheBoundAccount() async throws {
+        let fixture = CommentLikeFixture(
+            data: [
+                "reply": [
+                    "rpid": Int64(555), "root": Int64(10), "parent": Int64(11),
+                    "member": ["uname": "我", "mid": "42"], "content": ["message": "回复 @甲 :好"],
+                ]
+            ])
+        defer { fixture.close() }
+        _ = try await fixture.api.addComment(aid: 100, text: "  第一条\n评论 ", expectedUserID: 42)
+        let reply = try await fixture.api.addComment(
+            aid: 100, text: "好", root: 10, parent: 11, expectedUserID: 42)
+        #expect(reply?.id == 555 && reply?.rootID == 10 && reply?.parentID == 11)
+        #expect(reply?.authorID == 42)
+        let requests = fixture.requests
+        #expect(requests.count == 2)
+        for request in requests {
+            #expect(request.url?.path == "/x/v2/reply/add" && request.httpMethod == "POST")
+            #expect(!request.httpShouldHandleCookies)
+            #expect((request.value(forHTTPHeaderField: "Cookie") ?? "").contains("DedeUserID=42"))
+        }
+        #expect(
+            form(requests[0]) == [
+                "type": "1", "oid": "100", "message": "第一条\n评论", "plat": "1",
+                "csrf": "test-csrf",
+            ])
+        #expect(
+            form(requests[1]) == [
+                "type": "1", "oid": "100", "message": "好", "plat": "1", "root": "10",
+                "parent": "11", "csrf": "test-csrf",
+            ])
+    }
+
+    @Test func invalidInputMissingLoginAndChangedAccountsNeverSend() async throws {
+        let fixture = CommentLikeFixture()
+        defer { fixture.close() }
+        let invalid: [(String, Int64, Int64, Int64, Int64)] = [
+            ("", 100, 0, 0, 42), ("  \n ", 100, 0, 0, 42),
+            (String(repeating: "长", count: CommentLimits.characters + 1), 100, 0, 0, 42),
+            ("好", 0, 0, 0, 42), ("好", 100, 10, 0, 42), ("好", 100, 0, 11, 42),
+            ("好", 100, 0, 0, 0),
+        ]
+        for (text, aid, root, parent, user) in invalid {
+            do {
+                _ = try await fixture.api.addComment(
+                    aid: aid, text: text, root: root, parent: parent, expectedUserID: user)
+                Issue.record("Expected invalid input to fail locally")
+            } catch let error as APIError { #expect(error.code == -1) }
+        }
+        do {
+            _ = try await fixture.api.addComment(aid: 100, text: "好", expectedUserID: 43)
+            Issue.record("Expected the different account to fail locally")
+        } catch let error as APIError { #expect(error.code == -101) }
+        #expect(fixture.requests.isEmpty)
+        let signedOut = CommentLikeFixture(missingCookie: "SESSDATA")
+        defer { signedOut.close() }
+        await #expect(throws: APIError.self) {
+            _ = try await signedOut.api.addComment(aid: 100, text: "好", expectedUserID: 42)
+        }
+        #expect(signedOut.requests.isEmpty)
+    }
+
+    @Test func rejectedPostsReportTheServerReasonWithoutRetrying() async throws {
+        let fixture = CommentLikeFixture(code: 12015)
+        defer { fixture.close() }
+        do {
+            _ = try await fixture.api.addComment(aid: 100, text: "好", expectedUserID: 42)
+            Issue.record("Expected the write rejection")
+        } catch let error as APIError {
+            #expect(error.code == 12015 && error.message == "mock rejection")
+        }
+        #expect(fixture.requests.count == 1)
+    }
+}
+
 private final class CommentLikeFixture: @unchecked Sendable {
     let api: BilibiliAPI
     private let lock = NSLock()
     private var received: [URLRequest] = []
     var requests: [URLRequest] { lock.withLock { received } }
 
-    init(missingCookie: String? = nil, code: Int = 0) {
+    init(missingCookie: String? = nil, code: Int = 0, data: [String: Any]? = nil) {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [CommentLikeProtocol.self]
         for (name, value) in [
@@ -112,7 +196,7 @@ private final class CommentLikeFixture: @unchecked Sendable {
         api = BilibiliAPI(restoreSession: false, sessionConfiguration: config)
         CommentLikeProtocol.install { [self] request, client in
             lock.withLock { received.append(request) }
-            client.respond(code: code)
+            client.respond(code: code, data: data)
         }
     }
 
@@ -148,10 +232,11 @@ private final class CommentLikeProtocol: URLProtocol, @unchecked Sendable {
     }
     override func stopLoading() {}
 
-    func respond(code: Int) {
+    func respond(code: Int, data payload: [String: Any]? = nil) {
         do {
-            let data = try JSONSerialization.data(
-                withJSONObject: ["code": code, "message": "mock rejection"])
+            var body: [String: Any] = ["code": code, "message": "mock rejection"]
+            if let payload { body["data"] = payload }
+            let data = try JSONSerialization.data(withJSONObject: body)
             client?.urlProtocol(
                 self,
                 didReceive: HTTPURLResponse(
