@@ -232,3 +232,22 @@ private final class MessageProtocol: URLProtocol, @unchecked Sendable {
         } catch { client?.urlProtocol(self, didFailWithError: error) }
     }
 }
+
+@Test func historyKeepsEmoteImagesForTheirTexts() {
+    let history = MessageParser.history([
+        "messages": [
+            [
+                "msg_seqno": 1, "sender_uid": 42, "timestamp": 1, "msg_type": 1,
+                "content": #"{"content":"你好[doge]"}"#,
+            ]
+        ],
+        "e_infos": [
+            ["text": "[doge]", "url": "http://i0.hdslb.com/bfs/emote/doge.png", "size": 1],
+            ["text": "", "url": "https://i0.hdslb.com/empty.png"],
+            ["text": "[坏]", "url": ""],
+        ],
+    ])
+    #expect(history.messages.first?.content == .text("你好[doge]"))
+    #expect(history.emotes == ["[doge]": URL(string: "https://i0.hdslb.com/bfs/emote/doge.png")!])
+    #expect(MessageParser.history([:]).emotes.isEmpty)
+}

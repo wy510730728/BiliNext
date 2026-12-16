@@ -100,6 +100,8 @@ public struct MessageHistory: Sendable {
     public let messages: [PrivateMessage]
     /// Pass back as `before` to read older messages; nil when nothing older remains.
     public let older: Int64?
+    /// Emote images for texts such as `[doge]` in these messages, from `e_infos`.
+    public var emotes: [String: URL] = [:]
 }
 
 public enum MessageLimits {
@@ -143,8 +145,15 @@ public enum MessageParser {
         let messages = (data["messages"] as? [[String: Any]] ?? []).compactMap(message)
             .sorted { $0.seqno < $1.seqno }
         let hasMore = int(data["has_more"]) != 0 || data["has_more"] as? Bool == true
-        return MessageHistory(
+        var history = MessageHistory(
             messages: messages, older: hasMore ? messages.first.map(\.seqno) : nil)
+        for info in data["e_infos"] as? [[String: Any]] ?? [] {
+            let text = string(info["text"])
+            if !text.isEmpty, let url = secureURL(string(info["url"])) {
+                history.emotes[text] = url
+            }
+        }
+        return history
     }
 
     static func message(_ item: [String: Any]) -> PrivateMessage? {
