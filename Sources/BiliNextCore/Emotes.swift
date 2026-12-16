@@ -35,9 +35,9 @@ public struct EmotePackage: Identifiable, Hashable, Sendable {
 }
 
 public enum EmoteParser {
-    /// The web comment box's panel: the packages the account has added, in its order. Emotes
-    /// the account may not use, such as 大会员 ones without membership, are left out, and so
-    /// are packages left empty.
+    /// The web comment box's panel: the packages the account has added, in its order. These
+    /// are the account's usable emotes; `flags.unlocked` is false even for the free 小黄脸
+    /// package (checked 2026-12-16), so it is not a permission and is ignored.
     public static func panel(_ data: [String: Any]) -> [EmotePackage] {
         (data["packages"] as? [[String: Any]] ?? []).compactMap(package)
     }
@@ -60,8 +60,6 @@ public enum EmoteParser {
         let text = item["text"] as? String ?? ""
         let url = isText ? nil : secureURL(item["url"] as? String ?? "")
         guard !text.isEmpty, isText || url != nil else { return nil }
-        // A missing flag means the emote is usable, as in the default packages.
-        guard (item["flags"] as? [String: Any])?["unlocked"] as? Bool ?? true else { return nil }
         let size = int((item["meta"] as? [String: Any])?["size"])
         return Emote(
             id: int64(item["id"]), text: text, url: url,
