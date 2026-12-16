@@ -72,9 +72,7 @@ struct CommentEmotePicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(InteractionButtonStyle(kind: .row))
-        .opacity(emote.unlocked ? 1 : 0.35)
-        .disabled(!emote.unlocked)
-        .help(emote.unlocked ? emote.text : "\(emote.text)（当前账号不可用）")
+        .help(emote.text)
         .accessibilityLabel(emote.text)
     }
 

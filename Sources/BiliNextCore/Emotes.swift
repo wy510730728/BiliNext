@@ -8,15 +8,12 @@ public struct Emote: Identifiable, Hashable, Sendable {
     public let url: URL?
     /// Bilibili's size class: 1 inline, 2 large stickers.
     public let size: Int
-    /// False when the account may not use it, such as 大会员 emotes without membership.
-    public let unlocked: Bool
 
-    public init(id: Int64, text: String, url: URL?, size: Int = 1, unlocked: Bool = true) {
+    public init(id: Int64, text: String, url: URL?, size: Int = 1) {
         self.id = id
         self.text = text
         self.url = url
         self.size = size
-        self.unlocked = unlocked
     }
 }
 
@@ -38,7 +35,9 @@ public struct EmotePackage: Identifiable, Hashable, Sendable {
 }
 
 public enum EmoteParser {
-    /// The web comment box's panel: the packages the account has added, in its order.
+    /// The web comment box's panel: the packages the account has added, in its order. Emotes
+    /// the account may not use, such as 大会员 ones without membership, are left out, and so
+    /// are packages left empty.
     public static func panel(_ data: [String: Any]) -> [EmotePackage] {
         (data["packages"] as? [[String: Any]] ?? []).compactMap(package)
     }
@@ -61,13 +60,12 @@ public enum EmoteParser {
         let text = item["text"] as? String ?? ""
         let url = isText ? nil : secureURL(item["url"] as? String ?? "")
         guard !text.isEmpty, isText || url != nil else { return nil }
-        let size = int((item["meta"] as? [String: Any])?["size"])
         // A missing flag means the emote is usable, as in the default packages.
-        let unlocked = (item["flags"] as? [String: Any])?["unlocked"] as? Bool ?? true
+        guard (item["flags"] as? [String: Any])?["unlocked"] as? Bool ?? true else { return nil }
+        let size = int((item["meta"] as? [String: Any])?["size"])
         return Emote(
             id: int64(item["id"]), text: text, url: url,
-            size: max(1, size == 0 ? packageSize : size),
-            unlocked: unlocked)
+            size: max(1, size == 0 ? packageSize : size))
     }
 
     private static func int(_ value: Any?) -> Int { (value as? NSNumber)?.intValue ?? 0 }
